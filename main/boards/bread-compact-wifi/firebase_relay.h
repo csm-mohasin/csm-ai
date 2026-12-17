@@ -483,7 +483,7 @@ public:
                 if (url.rfind("https://", 0) != 0) {
                     return std::unexpected(std::string("Song link must start with https://"));
                 }
-                MusicPlayer::Play(url);
+                MusicPlayer::Play(url, found);
                 return "Playing " + found + " in a few seconds.";
             });
     }

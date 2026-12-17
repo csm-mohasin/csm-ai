@@ -14,12 +14,13 @@
 #include <freertos/task.h>
 
 #include "application.h"
+#include "music_visualizer.h"
 
 class MusicPlayer {
 public:
     // AI "Playing..." bolar jonno kichu shomoy diye chat bondho kore, tarpor gaan shuru kore.
-    static void Play(const std::string& url) {
-        auto* arg = new std::string(url);
+    static void Play(const std::string& url, const std::string& title = "") {
+        auto* arg = new Job{url, title};
         if (xTaskCreate(&MusicPlayer::StartTask, "music_start", 4096, arg, 3, nullptr) != pdPASS) {
             delete arg;
             ESP_LOGE(TAG, "Could not start music task");
@@ -29,10 +30,14 @@ public:
 private:
     static constexpr const char* TAG = "MusicPlayer";
     static constexpr int kStartDelayMs = 3500;
+    struct Job {
+        std::string url;
+        std::string title;
+    };
 
     static void StartTask(void* param) {
         {
-            std::unique_ptr<std::string> url(static_cast<std::string*>(param));
+            std::unique_ptr<Job> job(static_cast<Job*>(param));
             auto& app = Application::GetInstance();
             vTaskDelay(pdMS_TO_TICKS(kStartDelayMs));
 
@@ -47,7 +52,8 @@ private:
             if (app.GetDeviceState() != kDeviceStateIdle) {
                 ESP_LOGW(TAG, "Device did not become idle; music not started");
             } else {
-                app.Schedule([&app, u = *url]() mutable {
+                app.Schedule([&app, u = job->url, t = job->title]() mutable {
+                    MusicVisualizer::Arm(t);
                     std::vector<NotifySubtitle> subtitles;
                     subtitles.push_back({0, "Playing music"});
                     app.StartNotification(std::move(u), std::move(subtitles));
