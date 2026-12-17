@@ -173,4 +173,4 @@ public:
     }
 };
 
-#endif  // KNOWLEDGE_BASE_H
+#endif  // KNOWLGE_BASE_H
