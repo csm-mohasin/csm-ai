@@ -108,6 +108,8 @@ private:
         int hold[kBands];
         float ref = 1.0f;
         float wave[kWave] = {0};
+        float x[kN];        // Goertzel input (stack-e na rekhe ekhane -- frame-size limit)
+        float mag[kBands];
         float wave_ref = 3000.0f;
         float bass_avg = 0;
         int beat = 0;       // beat-er por koyta frame 'beat' dekhabe
@@ -125,14 +127,14 @@ private:
 
     static void Analyze(Spectrum& sp, int rate, bool have_audio) {
         State& s = S();
-        float x[kN];
+        float* x = sp.x;
         bool ok = have_audio;
         if (ok) {
             uint32_t w = s.wr.load(std::memory_order_acquire);
             uint32_t start = w - kN;
             for (int i = 0; i < kN; i++) x[i] = (float)s.ring[(start + i) & (kRing - 1)] * sp.hann[i];
         }
-        float mag[kBands];
+        float* mag = sp.mag;
         float frame_max = 0;
         for (int b = 0; b < kBands; b++) {
             if (!ok) { mag[b] = 0; continue; }
@@ -408,7 +410,7 @@ private:
     static void Task(void*) {
         State& s = S();
         static Spectrum sp;
-        Ui ui;
+        static Ui ui;   // static: stack-e boro struct rakhbo na
         bool shown = false;
         int64_t shown_us = 0;
         while (true) {
@@ -462,7 +464,7 @@ private:
             DisplayLockGuard lock(d);
             if (ui.root) lv_obj_delete(ui.root);
         }
-        ui = Ui();
+        ui.root = nullptr;   // BuildUi baki shob pointer abar set kore (temporary Ui bananor dorkar nei)
         shown = false;
         Led* led = Board::GetInstance().GetLed();
         if (led) led->OnStateChanged();   // LED ager obostha-e phire jay
