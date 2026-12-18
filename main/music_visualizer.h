@@ -7,7 +7,7 @@
 //  - gaan-er naam (scroll) + somoy
 //  - Asol audio theke hishab kore (Goertzel), tai gaan-er beat-er sathe nache.
 //  - MusicPlayer gaan shuru korar age Arm(title) dake; audio_service.cc-er ek line Feed() dake.
-//  - Gaan shesh/stop hole (1.5 sec audio nai) nijei overlay shorey nei.
+//  - Gaan shesh/stop hole (device Notifying theke berole) nijei overlay shorey nei.
 
 #include <atomic>
 #include <cmath>
@@ -20,6 +20,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "application.h"
 #include "board.h"
 #include "display.h"
 #include "led/led.h"
@@ -67,8 +68,8 @@ private:
     static constexpr int kCell = 6;           // 5 px lit + 1 px gap
     static constexpr int kAreaBottom = 64;    // bar area: y 22..63
     static constexpr int kFrameMs = 50;       // ~20 fps
-    static constexpr int64_t kSilenceUs = 1500000;   // 1.5 s audio nai -> gaan shesh
-    static constexpr int64_t kNoStartUs = 20000000;  // 20 s-e audio na ashle give up
+    static constexpr int64_t kStallUs = 60000000;    // 60 s audio nai -> stream atke geche, bondho
+    static constexpr int64_t kNoStartUs = 6000000;   // 6 s-e Notifying na hole give up
 
     struct State {
         std::atomic<bool> armed{false};
@@ -412,6 +413,8 @@ private:
         static Spectrum sp;
         static Ui ui;   // static: stack-e boro struct rakhbo na
         bool shown = false;
+        bool seen_notifying = false;   // gaan-er mode (Notifying) ek bar dekha gele true
+        int not_notifying_frames = 0;
         int64_t shown_us = 0;
         while (true) {
             vTaskDelay(pdMS_TO_TICKS(kFrameMs));
@@ -419,20 +422,33 @@ private:
             int64_t now = esp_timer_get_time();
             if (!armed) {
                 if (shown) Remove(ui, shown);
+                seen_notifying = false;
+                not_notifying_frames = 0;
                 vTaskDelay(pdMS_TO_TICKS(200));
                 continue;
             }
-            bool fed = s.fed_once.load();
-            int64_t last = s.last_feed_us.load();
-            if (!fed) {
-                if (now - s.arm_us.load() > kNoStartUs) s.armed.store(false);   // gaan shuru-i hoy ni
-                continue;
-            }
-            bool have_audio = (now - last) < 400000;
-            if (now - last > kSilenceUs) {                                       // gaan shesh / thamano
+            // Gaan cholar shomoy device 'Notifying' obosthay thake. Sheta-i asol shesh-er shonket.
+            // (audio-te chhoto gap hole -- jemon internet connect hocche -- visualizer bondho hobe na)
+            bool notifying = Application::GetInstance().GetDeviceState() == kDeviceStateNotifying;
+            if (notifying) {
+                seen_notifying = true;
+                not_notifying_frames = 0;
+            } else if (seen_notifying) {
+                if (++not_notifying_frames > 6) {          // ~0.3 sec Notifying noi -> gaan shesh/thamano
+                    s.armed.store(false);
+                    continue;
+                }
+            } else if (now - s.arm_us.load() > kNoStartUs) {   // gaan shuru-i hoy ni
                 s.armed.store(false);
                 continue;
             }
+            if (!seen_notifying) continue;
+            int64_t last = s.last_feed_us.load();
+            if (s.fed_once.load() && now - last > kStallUs) {   // onek khon audio nai -- stream atke gele
+                s.armed.store(false);
+                continue;
+            }
+            bool have_audio = s.fed_once.load() && (now - last) < 400000;
             Display* d = Board::GetInstance().GetDisplay();
             if (!d) continue;
             Analyze(sp, s.rate.load(), have_audio);
