@@ -388,6 +388,13 @@ private:
         else { R = c; B = x; }
         r = (uint8_t)((R + m) * 255); g = (uint8_t)((G + m) * 255); b = (uint8_t)((B + m) * 255);
     }
+    // LED patch (ShowColor) na thakleo build jeno fail na kore -- template, tai SFINAE kaj kore
+    template <typename T>
+    static void SetLed(T* led, uint8_t r, uint8_t g, uint8_t b) {
+        if constexpr (requires { led->ShowColor(r, g, b); }) {
+            led->ShowColor(r, g, b);
+        }
+    }
     static void UpdateLed(Ui& ui, const Spectrum& sp) {
         Led* led = Board::GetInstance().GetLed();
         if (!led) return;
@@ -395,7 +402,7 @@ private:
         float v = 0.06f + 0.34f * sp.level + (sp.beat > 0 ? 0.25f : 0.0f);   // max ~0.65 (LED joro hoy, chokh jalay na)
         uint8_t r, g, b;
         HsvToRgb(ui.hue, 1.0f, v > 0.65f ? 0.65f : v, r, g, b);
-        led->ShowColor(r, g, b);
+        SetLed(led, r, g, b);
     }
 
     static void Task(void*) {
