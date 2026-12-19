@@ -35,8 +35,9 @@ public:
         s.fed_once.store(false);
         s.arm_us.store(esp_timer_get_time());
         s.armed.store(true);
+        ESP_LOGI(TAG, "Armed: %s", s.title.c_str());
         if (!s.task_started.exchange(true)) {
-            if (xTaskCreate(&MusicVisualizer::Task, "viz", 5120, nullptr, 2, nullptr) != pdPASS) {
+            if (xTaskCreate(&MusicVisualizer::Task, "viz", 8192, nullptr, 2, nullptr) != pdPASS) {
                 s.task_started.store(false);
                 s.armed.store(false);
                 ESP_LOGE(TAG, "Could not start visualizer task");
@@ -430,15 +431,18 @@ private:
             // Gaan cholar shomoy device 'Notifying' obosthay thake. Sheta-i asol shesh-er shonket.
             // (audio-te chhoto gap hole -- jemon internet connect hocche -- visualizer bondho hobe na)
             bool notifying = Application::GetInstance().GetDeviceState() == kDeviceStateNotifying;
+            if (notifying && !seen_notifying) ESP_LOGI(TAG, "Notifying state seen -> showing visualizer");
             if (notifying) {
                 seen_notifying = true;
                 not_notifying_frames = 0;
             } else if (seen_notifying) {
                 if (++not_notifying_frames > 6) {          // ~0.3 sec Notifying noi -> gaan shesh/thamano
+                    ESP_LOGI(TAG, "Left Notifying -> hide");
                     s.armed.store(false);
                     continue;
                 }
             } else if (now - s.arm_us.load() > kNoStartUs) {   // gaan shuru-i hoy ni
+                ESP_LOGW(TAG, "Never entered Notifying within 6 s -> give up");
                 s.armed.store(false);
                 continue;
             }
@@ -455,6 +459,7 @@ private:
             {
                 DisplayLockGuard lock(d);
                 if (!shown) {
+                    ESP_LOGI(TAG, "Building overlay");
                     BuildUi(ui, d, s.title, now);
                     shown = true;
                     shown_us = now;
