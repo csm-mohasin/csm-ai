@@ -16,9 +16,40 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:release-v6.1
+    env:
+      IDF_CCACHE_ENABLE: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 1500M
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Cache: je file tumi change koro na, segulo porer build-e abar compile hobe na (build onek fast).
+      - name: Install ccache (na thakle)
+        shell: bash
+        run: |
+          which ccache >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq ccache)
+          ccache --version | head -1
+
+      - name: Restore compile cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-
+
+      - name: Restore downloaded components cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            managed_components
+            dependencies.lock
+          key: components-${{ hashFiles('main/idf_component.yml', 'dependencies.lock') }}
+          restore-keys: |
+            components-
 
       - name: Apply MAHI visualizer patch
         shell: bash
@@ -123,6 +154,20 @@ jobs:
           else:
               patch(AH, "application.h", lambda s: "friend class MusicPlayer;" in s, ah_edit)
 
+          # 6) gaan cholar shomoy wake word bondho (speaker-er awaj mic-e dhukey bhul wake word dhorle gaan thame jay)
+          AC = "main/application.cc"
+          OLD6 = "audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());"
+          NEW6 = "audio_service_.EnableWakeWordDetection(false);  // MAHI: gaan-er shomoy wake word off"
+          def ac_edit(s):
+              i = s.find("void Application::StartNotification(")
+              if i < 0:
+                  return None
+              j = s.find(OLD6, i)
+              if j < 0 or j - i > 1500:
+                  return None
+              return s[:j] + NEW6 + s[j+len(OLD6):]
+          patch(AC, "application.cc (wake word off)", lambda s: NEW6 in s, ac_edit)
+
           print("PATCHED :", ", ".join(changed) or "kichu na (shob ager moto-i)")
           print("SKIPPED :", ", ".join(done) or "-")
           PY
@@ -132,6 +177,18 @@ jobs:
         run: |
           source "$IDF_PATH/export.sh"
           python scripts/build.py bread-compact-wifi --name bread-compact-wifi-128x64
+
+      - name: Save compile cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}
+
+      - name: Cache stats
+        if: always()
+        shell: bash
+        run: ccache -s | head -12 || true
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
